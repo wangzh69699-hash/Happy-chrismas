@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    background-color: #000000;
+    color: #fff8eb;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+/* Local calligraphic & storybook typography stacks (no external Google Fonts or CDN) */
+.font-handwriting-en {
+  font-family:
+    "Snell Roundhand",
+    "Apple Chancery",
+    "Brush Script MT",
+    "Segoe Script",
+    "Palatino Linotype",
+    "Book Antiqua",
+    Georgia,
+    cursive,
+    serif;
+}
+
+.font-handwriting-zh {
+  font-family:
+    "Kaiti SC",
+    "STKaiti",
+    "KaiTi",
+    "BiauKai",
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Noto Serif CJK SC",
+    "Microsoft YaHei",
+    serif;
+}
+
+.font-storybook-serif {
+  font-family:
+    "Songti SC",
+    "STSong",
+    "Noto Serif CJK SC",
+    "Source Han Serif SC",
+    "PingFang SC",
+    Georgia,
+    serif;
+}
+
+@keyframes gentle-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes star-pulse {
+  0%,
+  100% {
+    opacity: 0.85;
+    transform: scale(0.98) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05) rotate(2deg);
+  }
+}
+
+@keyframes light-twinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-star-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: star-pulse 4.2s ease-in-out infinite;
+}
+
+.animate-gentle-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gentle-breathe 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-star-pulse,
+  .animate-gentle-breathe {
+    animation: none;
+  }
+}
