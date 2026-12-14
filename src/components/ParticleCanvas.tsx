@@ -25,6 +25,7 @@ interface ParticleCanvasProps {
   elapsedRef: React.MutableRefObject<number>;
   activeTipsRef: React.MutableRefObject<ActiveTip[]>;
   ambientOnly?: boolean;
+  stageRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 interface BgStar {
@@ -109,11 +110,23 @@ function createGlowSprite(inner: string, mid: string, outer: string, size = 64):
   return c;
 }
 
+interface WingBokehMote {
+  side: -1 | 1;
+  wingFrac: number;
+  ny: number;
+  r: number;
+  driftSpeed: number;
+  swayAmp: number;
+  phase: number;
+  tint: 'gold' | 'rose' | 'ivory';
+}
+
 export const ParticleCanvas = forwardRef<ParticleCanvasHandle, ParticleCanvasProps>(
-  function ParticleCanvas({ elapsedRef, activeTipsRef, ambientOnly = false }, ref) {
+  function ParticleCanvas({ elapsedRef, activeTipsRef, ambientOnly = false, stageRef }, ref) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const ambientOnlyRef = useRef<boolean>(ambientOnly);
     ambientOnlyRef.current = ambientOnly;
+    const syncMetricsFnRef = useRef<(() => void) | null>(null);
     const dynamicSparksRef = useRef<DynamicSpark[]>([]);
     const ripplesRef = useRef<RippleWave[]>([]);
     const starBoostRef = useRef<number>(0);
@@ -273,6 +286,18 @@ export const ParticleCanvas = forwardRef<ParticleCanvasHandle, ParticleCanvasPro
         tint: i % 5 === 0 ? 'rose' : i % 2 === 0 ? 'gold' : 'ivory',
       }));
 
+      // 1b. Widescreen desktop peripheral stardust & floating bokeh motes
+      const wingMotes: WingBokehMote[] = Array.from({ length: 76 }, (_, i) => ({
+        side: i % 2 === 0 ? -1 : 1,
+        wingFrac: 0.08 + Math.random() * 0.88,
+        ny: Math.random(),
+        r: i % 5 === 0 ? 3.2 + Math.random() * 3.4 : 1.0 + Math.random() * 1.8,
+        driftSpeed: 0.008 + Math.random() * 0.015,
+        swayAmp: 6 + Math.random() * 14,
+        phase: Math.random() * Math.PI * 2,
+        tint: i % 4 === 0 ? 'rose' : i % 3 === 0 ? 'ivory' : 'gold',
+      }));
+
       // 2. Crown star convergence particles (1.0s - 2.05s)
       const convergeParticles: ConvergeParticle[] = Array.from({ length: 115 }, (_, i) => ({
         startAngle: (i / 115) * Math.PI * 6 + Math.random() * 0.4,
@@ -322,32 +347,55 @@ export const ParticleCanvas = forwardRef<ParticleCanvasHandle, ParticleCanvasPro
         }
       };
 
+      let prevInitW = 0;
+
       const handleResize = () => {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = window.innerWidth;
-        const h = window.innerHeight;
+        const w = canvas.parentElement?.clientWidth || window.innerWidth;
+        const h = canvas.parentElement?.clientHeight || window.innerHeight;
         canvas.width = Math.floor(w * dpr);
         canvas.height = Math.floor(h * dpr);
         canvas.style.width = `${w}px`;
         canvas.style.height = `${h}px`;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        const scale = Math.min(w / STAGE_WIDTH, h / STAGE_HEIGHT);
-        stageMetricsRef.current = {
-          width: w,
-          height: h,
-          scale,
-          offsetX: (w - STAGE_WIDTH * scale) / 2,
-          offsetY: (h - STAGE_HEIGHT * scale) / 2,
-        };
+        const stageRect = stageRef?.current?.getBoundingClientRect();
+        const canvasRect = canvas.getBoundingClientRect();
+        if (stageRect && stageRect.width > 0 && stageRect.height > 0) {
+          const scale = Math.min(stageRect.width / STAGE_WIDTH, stageRect.height / STAGE_HEIGHT);
+          stageMetricsRef.current = {
+            width: w,
+            height: h,
+            scale,
+            offsetX: stageRect.left - canvasRect.left + (stageRect.width - STAGE_WIDTH * scale) / 2,
+            offsetY: stageRect.top - canvasRect.top + (stageRect.height - STAGE_HEIGHT * scale) / 2,
+          };
+        } else {
+          const scale = Math.min(w / STAGE_WIDTH, h / STAGE_HEIGHT);
+          stageMetricsRef.current = {
+            width: w,
+            height: h,
+            scale,
+            offsetX: (w - STAGE_WIDTH * scale) / 2,
+            offsetY: (h - STAGE_HEIGHT * scale) / 2,
+          };
+        }
 
-        if (snowflakes.length === 0) {
+        if (snowflakes.length === 0 || Math.abs(w - prevInitW) > 120) {
+          prevInitW = w;
           initSnow(w, h);
         }
       };
 
+      syncMetricsFnRef.current = handleResize;
       handleResize();
       window.addEventListener('resize', handleResize);
+      let resizeObs: ResizeObserver | null = null;
+      if (typeof ResizeObserver !== 'undefined') {
+        resizeObs = new ResizeObserver(handleResize);
+        if (canvas.parentElement) resizeObs.observe(canvas.parentElement);
+        if (stageRef?.current) resizeObs.observe(stageRef.current);
+      }
 
       let rafId = 0;
       let lastFrameTime = performance.now();
@@ -360,10 +408,53 @@ export const ParticleCanvas = forwardRef<ParticleCanvasHandle, ParticleCanvasPro
         const isAmbientOnly = ambientOnlyRef.current;
         const elapsed = isAmbientOnly ? now / 1000 : elapsedRef.current;
         const { width, height, scale, offsetX, offsetY } = stageMetricsRef.current;
+        const stagePixelW = STAGE_WIDTH * scale;
+        const leftSpace = Math.max(0, offsetX);
+        const rightSpace = Math.max(0, width - (offsetX + stagePixelW));
+        const isWidescreen = leftSpace + rightSpace > 120;
 
         // Pure black night sky fill
         ctx.fillStyle = '#000000';
         ctx.fillRect(0, 0, width, height);
+
+        // Widescreen desktop atmospheric midnight & golden-rose ambient extensions
+        if (isWidescreen) {
+          const ambientFade = isAmbientOnly ? 0.85 : Math.min(1, elapsed / 2.2);
+          const breathe = 0.88 + 0.12 * Math.sin(elapsed * 0.65);
+
+          if (leftSpace > 30) {
+            const leftWingX = leftSpace * 0.5;
+            const leftR = Math.max(leftSpace * 1.15, height * 0.42);
+            const leftGrad = ctx.createRadialGradient(leftWingX, height * 0.42, 8, leftWingX, height * 0.42, leftR);
+            leftGrad.addColorStop(0, `rgba(22, 36, 74, ${0.32 * ambientFade * breathe})`);
+            leftGrad.addColorStop(0.5, `rgba(48, 32, 64, ${0.14 * ambientFade})`);
+            leftGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = leftGrad;
+            ctx.fillRect(0, 0, leftSpace + stagePixelW * 0.35, height);
+          }
+
+          if (rightSpace > 30) {
+            const rightStart = offsetX + stagePixelW;
+            const rightWingX = rightStart + rightSpace * 0.52;
+            const rightR = Math.max(rightSpace * 0.95, height * 0.48);
+            const rightGrad = ctx.createRadialGradient(rightWingX, height * 0.44, 8, rightWingX, height * 0.44, rightR);
+            rightGrad.addColorStop(0, `rgba(24, 38, 76, ${0.3 * ambientFade * breathe})`);
+            rightGrad.addColorStop(0.55, `rgba(76, 48, 42, ${0.12 * ambientFade})`);
+            rightGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = rightGrad;
+            ctx.fillRect(rightStart - stagePixelW * 0.2, 0, rightSpace + stagePixelW * 0.2, height);
+          }
+
+          // Continuous subtle winter snow horizon glow across full desktop width
+          const treeCenterPx = offsetX + TREE_CENTER_X * scale;
+          const horizonY = offsetY + (TREE_BASE_Y + 42) * scale;
+          const horizonGrad = ctx.createRadialGradient(treeCenterPx, horizonY, 20, treeCenterPx, horizonY, width * 0.68);
+          horizonGrad.addColorStop(0, `rgba(252, 224, 158, ${0.11 * ambientFade})`);
+          horizonGrad.addColorStop(0.45, `rgba(110, 168, 210, ${0.06 * ambientFade})`);
+          horizonGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = horizonGrad;
+          ctx.fillRect(0, horizonY - height * 0.25, width, height * 0.5);
+        }
 
         // Subtle warm ambient floor halo under tree & gifts after 5s
         if (!isAmbientOnly && elapsed > 4.2) {
@@ -395,6 +486,30 @@ export const ParticleCanvas = forwardRef<ParticleCanvasHandle, ParticleCanvasPro
           const drawSize = s.r * 5.2;
           ctx.globalAlpha = alpha;
           ctx.drawImage(sprites[s.tint], sx - drawSize / 2, sy - drawSize / 2, drawSize, drawSize);
+        }
+
+        // 1b. Widescreen bilateral floating golden/rose stardust & bokeh
+        if (isWidescreen) {
+          const rightStart = offsetX + stagePixelW;
+          for (let i = 0; i < wingMotes.length; i++) {
+            const m = wingMotes[i];
+            const useRight = m.side === 1 || leftSpace <= 30;
+            const span = useRight ? rightSpace : leftSpace;
+            if (span <= 24) continue;
+            const yNorm = ((m.ny - elapsed * m.driftSpeed) % 1 + 1) % 1;
+            const xBase = useRight
+              ? rightStart + span * m.wingFrac
+              : leftSpace * (1 - m.wingFrac);
+            const px = xBase + Math.sin(elapsed * 0.7 + m.phase) * m.swayAmp;
+            const py = yNorm * height;
+            const twinkle = 0.28 + 0.72 * (0.5 + 0.5 * Math.sin(elapsed * 1.4 + m.phase));
+            const edgeFade = Math.min(1, m.wingFrac * 1.6);
+            const alpha = starfieldFade * twinkle * edgeFade * 0.58;
+            if (alpha <= 0.01) continue;
+            const sz = m.r * 5.4;
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(sprites[m.tint], px - sz / 2, py - sz / 2, sz, sz);
+          }
         }
 
         // 2. Crown Star Convergence (0.9s - 2.15s)
@@ -585,8 +700,29 @@ export const ParticleCanvas = forwardRef<ParticleCanvasHandle, ParticleCanvasPro
       return () => {
         cancelAnimationFrame(rafId);
         window.removeEventListener('resize', handleResize);
+        resizeObs?.disconnect();
+        syncMetricsFnRef.current = null;
       };
-    }, [elapsedRef, activeTipsRef]);
+    }, [elapsedRef, activeTipsRef, stageRef]);
+
+    // Re-sync stageRect & ResizeObserver whenever stage mounts/unmounts (e.g., edit -> view)
+    useEffect(() => {
+      if (ambientOnly) return;
+      const rafId = requestAnimationFrame(() => {
+        syncMetricsFnRef.current?.();
+      });
+      let obs: ResizeObserver | null = null;
+      if (typeof ResizeObserver !== 'undefined' && stageRef?.current) {
+        obs = new ResizeObserver(() => {
+          syncMetricsFnRef.current?.();
+        });
+        obs.observe(stageRef.current);
+      }
+      return () => {
+        cancelAnimationFrame(rafId);
+        obs?.disconnect();
+      };
+    }, [ambientOnly, stageRef]);
 
     return (
       <canvas

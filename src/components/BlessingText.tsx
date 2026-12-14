@@ -121,7 +121,7 @@ export function BlessingText({ elapsedRef, blessing }: BlessingTextProps) {
 
   return (
     <div
-      className="absolute inset-x-0 bottom-[4.6%] px-[7%] flex flex-col items-center text-center pointer-events-none select-none z-10"
+      className="absolute inset-x-0 bottom-[7.6%] sm:bottom-[5%] px-[7%] flex flex-col items-center text-center pointer-events-none select-none z-10"
       aria-live="polite"
     >
       <div

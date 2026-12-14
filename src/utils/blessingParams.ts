@@ -12,6 +12,7 @@ export const DEFAULT_BLESSING: BlessingData = {
 
 const MAX_NAME_LEN = 36;
 const MAX_MSG_LEN = 120;
+const DRAFT_STORAGE_KEY = 'merry_christmas_blessing_draft_v1';
 
 function sanitizeSingleLine(value: string | null, maxLen: number): string {
   if (!value) return '';
@@ -21,6 +22,40 @@ function sanitizeSingleLine(value: string | null, maxLen: number): string {
 function sanitizeMultiLine(value: string | null, maxLen: number): string {
   if (!value) return '';
   return value.replace(/\r\n?/g, '\n').trim().slice(0, maxLen);
+}
+
+export function loadBlessingDraft(): BlessingData {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_BLESSING };
+    const parsed = JSON.parse(raw) as Partial<BlessingData>;
+    return {
+      to: sanitizeSingleLine(typeof parsed.to === 'string' ? parsed.to : '', MAX_NAME_LEN),
+      from:
+        sanitizeSingleLine(typeof parsed.from === 'string' ? parsed.from : '', MAX_NAME_LEN) ||
+        DEFAULT_BLESSING.from,
+      msg:
+        sanitizeMultiLine(typeof parsed.msg === 'string' ? parsed.msg : '', MAX_MSG_LEN) ||
+        DEFAULT_BLESSING.msg,
+    };
+  } catch {
+    return { ...DEFAULT_BLESSING };
+  }
+}
+
+export function saveBlessingDraft(data: BlessingData): void {
+  try {
+    window.localStorage.setItem(
+      DRAFT_STORAGE_KEY,
+      JSON.stringify({
+        to: data.to.slice(0, MAX_NAME_LEN),
+        from: data.from.slice(0, MAX_NAME_LEN),
+        msg: data.msg.slice(0, MAX_MSG_LEN),
+      })
+    );
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
 }
 
 export function parseBlessingFromUrl(search: string = window.location.search): {
@@ -34,7 +69,7 @@ export function parseBlessingFromUrl(search: string = window.location.search): {
 
     if (!hasParams) {
       return {
-        data: { ...DEFAULT_BLESSING },
+        data: loadBlessingDraft(),
         shouldAutoPlay: false,
       };
     }
@@ -53,7 +88,7 @@ export function parseBlessingFromUrl(search: string = window.location.search): {
     };
   } catch {
     return {
-      data: { ...DEFAULT_BLESSING },
+      data: loadBlessingDraft(),
       shouldAutoPlay: false,
     };
   }
